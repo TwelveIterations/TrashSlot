@@ -11,6 +11,7 @@ import net.blay09.mods.trashslot.client.gui.TrashSlotComponent;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
@@ -18,7 +19,6 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
@@ -133,7 +133,7 @@ public class TrashSlotGuiHandler {
         }
 
         if (screen instanceof AbstractContainerScreen<?> containerScreen) {
-            if (((AbstractContainerScreenAccessor) containerScreen).callIsHovering(trashSlot, event.x(), event.y())) {
+            if (trashSlotComponent != null && trashSlotComponent.isHovering(event.x(), event.y())) {
                 Player player = Minecraft.getInstance().player;
                 if (player != null) {
                     ItemStack mouseItem = containerScreen.getMenu().getCarried();
@@ -178,11 +178,13 @@ public class TrashSlotGuiHandler {
         boolean isDelete = ModKeyMappings.keyBindDelete.isActiveAndMatchesInput(input);
         boolean isDeleteAll = ModKeyMappings.keyBindDeleteAll.isActiveAndMatchesInput(input);
 
-        final var player = Minecraft.getInstance().player;
+        Minecraft client = Minecraft.getInstance();
+        final var player = client.player;
 
         // Special handling for creative inventory. We don't have a TrashSlot here, but we still allow deleting via DELETE key
         if ((isDelete || isDeleteAll) && TrashSlotConfig.getActive().enableDeleteKeysInCreative && screen instanceof CreativeModeInventoryScreen containerScreen && player != null) {
-            Slot mouseSlot = ((AbstractContainerScreenAccessor) containerScreen).getHoveredSlot();
+            final var mouseSlotWidget = ((AbstractContainerScreenAccessor) containerScreen).callGetHoveredSlot();
+            final var mouseSlot = mouseSlotWidget != null ? mouseSlotWidget.slot() : null;
             DeletionProvider creativeDeletionProvider = TrashSlotConfig.getCreativeDeletionProvider();
             if (mouseSlot != null && mouseSlot.getClass() == Slot.class && mouseSlot.container == player.getInventory()) {
                 creativeDeletionProvider.deleteContainerItem(player, containerScreen.getMenu(), mouseSlot.index - 9, isDeleteAll, trashSlot);
@@ -194,7 +196,8 @@ public class TrashSlotGuiHandler {
         // For all other screens, respect the normal settings
         if (((currentContainerSettings != null && currentContainerSettings.isEnabled()) || TrashSlotConfig.getActive().allowDeletionWhileTrashSlotIsInvisible) && (isDelete || isDeleteAll)) {
             if (player != null && screen instanceof AbstractContainerScreen<?> containerScreen) {
-                Slot mouseSlot = ((AbstractContainerScreenAccessor) containerScreen).getHoveredSlot();
+                final var mouseSlotWidget = ((AbstractContainerScreenAccessor) containerScreen).callGetHoveredSlot();
+                final var mouseSlot = mouseSlotWidget != null ? mouseSlotWidget.slot() : null;
                 if (mouseSlot != null && mouseSlot.hasItem()) {
                     if (TrashHelper.canDelete(mouseSlot.getItem())) {
                         deletionProvider.deleteContainerItem(player, containerScreen.getMenu(), mouseSlot.index, isDeleteAll, trashSlot);
@@ -209,13 +212,10 @@ public class TrashSlotGuiHandler {
                         showHint(Hints.DELETION_DENIED, hintMessage, 1000, true);
                     }
                 } else {
-                    Window mainWindow = Minecraft.getInstance().getWindow();
-                    double rawMouseX = Minecraft.getInstance().mouseHandler.xpos();
-                    double rawMouseY = Minecraft.getInstance().mouseHandler.ypos();
-                    double mouseX = rawMouseX * (double) mainWindow.getGuiScaledWidth() / (double) mainWindow.getWidth();
-                    double mouseY = rawMouseY * (double) mainWindow.getGuiScaledHeight() / (double) mainWindow.getHeight();
-
-                    if (((AbstractContainerScreenAccessor) containerScreen).callIsHovering(trashSlot, mouseX, mouseY)) {
+                    Window mainWindow = client.getWindow();
+                    double mouseX = client.mouseHandler.getScaledXPos(mainWindow);
+                    double mouseY = client.mouseHandler.getScaledYPos(mainWindow);
+                    if (trashSlotComponent != null && trashSlotComponent.isHovering(mouseX, mouseY)) {
                         deletionProvider.emptyTrashSlot(player, trashSlot);
                     }
                 }
@@ -264,61 +264,59 @@ public class TrashSlotGuiHandler {
         }
     }
 
-    public static void onBackgroundDrawn(Screen screen, GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+    public static void onBackgroundDrawn(Screen screen, GuiGraphicsExtractor graphics) {
         DeletionProvider deletionProvider = TrashSlotConfig.getDeletionProvider();
         if (deletionProvider == null || currentContainerSettings == null || !currentContainerSettings.isEnabled()) {
             return;
         }
 
         if (screen instanceof AbstractContainerScreen<?> containerScreen && trashSlotComponent != null) {
-            trashSlotComponent.update(mouseX, mouseY);
-            trashSlotComponent.drawBackground(guiGraphics);
+            trashSlotComponent.update(graphics.mouseX(), graphics.mouseY());
+            trashSlotComponent.drawBackground(graphics);
 
-            final var poseStack = guiGraphics.pose();
+            final var poseStack = graphics.pose();
             final var screenAccessor = (AbstractContainerScreenAccessor) containerScreen;
-            final var hovering = screenAccessor.callIsHovering(trashSlot, mouseX, mouseY);
+            final var hovering = trashSlotComponent.isHovering(graphics.mouseX(), graphics.mouseY());
             if (hovering) {
                 poseStack.pushMatrix();
                 poseStack.translate(screenAccessor.getLeftPos(), screenAccessor.getTopPos());
-                guiGraphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_BACK_SPRITE, trashSlot.x - 4, trashSlot.y - 4, 24, 24);
+                graphics.blitSprite(GuiPipeline.TEXTURED, SLOT_HIGHLIGHT_BACK_SPRITE, trashSlot.x - 4, trashSlot.y - 4, 24, 24);
                 poseStack.popMatrix();
             }
 
             poseStack.pushMatrix();
             poseStack.translate(screenAccessor.getLeftPos(), screenAccessor.getTopPos());
-            TrashSlotSlot trashSlot = TrashSlotGuiHandler.trashSlot;
-            screenAccessor.callExtractSlot(guiGraphics, trashSlot, mouseX, mouseY);
+            trashSlotComponent.extractSlot(graphics);
             poseStack.popMatrix();
 
             if (hovering) {
                 poseStack.pushMatrix();
                 poseStack.translate(screenAccessor.getLeftPos(), screenAccessor.getTopPos());
-                guiGraphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT_HIGHLIGHT_FRONT_SPRITE, trashSlot.x - 4, trashSlot.y - 4, 24, 24);
+                graphics.blitSprite(GuiPipeline.TEXTURED, SLOT_HIGHLIGHT_FRONT_SPRITE, trashSlot.x - 4, trashSlot.y - 4, 24, 24);
                 poseStack.popMatrix();
             }
 
-            boolean isMouseSlot = screenAccessor.callIsHovering(trashSlot, mouseX, mouseY);
-            if (isMouseSlot) {
+            if (hovering) {
                 if (containerScreen.getMenu().getCarried().isEmpty() && trashSlot.hasItem()) {
-                    guiGraphics.setTooltipForNextFrame(Minecraft.getInstance().font, trashSlot.getItem(), mouseX, mouseY);
+                    graphics.setTooltipForNextFrame(Minecraft.getInstance().font, trashSlot.getItem(), graphics.mouseX(), graphics.mouseY());
                 } else if (!trashSlotComponent.isDragging()) {
                     if (TrashSlotConfig.getActive().instantDeletion) {
-                        guiGraphics.setTooltipForNextFrame(Minecraft.getInstance().font,
+                        graphics.setTooltipForNextFrame(Minecraft.getInstance().font,
                                 Component.translatable("tooltip.trashslot.destroy_item"),
-                                mouseX,
-                                mouseY);
+                                graphics.mouseX(),
+                                graphics.mouseY());
                     } else {
-                        guiGraphics.setTooltipForNextFrame(Minecraft.getInstance().font,
+                        graphics.setTooltipForNextFrame(Minecraft.getInstance().font,
                                 Component.translatable("tooltip.trashslot.trash_item"),
-                                mouseX,
-                                mouseY);
+                                graphics.mouseX(),
+                                graphics.mouseY());
                     }
                 }
             }
         }
 
         if (currentHint != null) {
-            currentHint.render(screen, guiGraphics);
+            currentHint.render(screen, graphics);
             if (currentHint.isComplete()) {
                 TrashSlotSaveState.getOrLoad().markHintAsSeen(currentHint.getId());
                 TrashSlotSaveState.save();

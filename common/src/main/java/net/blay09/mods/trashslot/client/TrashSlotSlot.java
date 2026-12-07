@@ -7,6 +7,7 @@ import net.minecraft.world.entity.ContainerUser;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 
 public class TrashSlotSlot extends Slot {
 
@@ -86,11 +87,11 @@ public class TrashSlotSlot extends Slot {
     }
 
     public TrashSlotSlot() {
-        super(new TrashInventory(), 0, 0, 0);
+        super(new TrashInventory(), 0, 0, 0, Section.DESTROY_ITEM);
     }
 
     @Override
-    public Identifier getNoItemIcon() {
+    public @Nullable Identifier getNoItemIcon() {
         final var deletionProvider = TrashSlotConfig.getDeletionProvider();
         return deletionProvider != null && deletionProvider.canUndeleteLast() ? ICON : DANGER_ICON;
     }

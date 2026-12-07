@@ -13,11 +13,10 @@ import net.blay09.mods.trashslot.client.TrashSlotGuiHandler;
 import net.blay09.mods.trashslot.client.TrashSlotSlot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import org.joml.Vector2i;
 
 import java.util.List;
@@ -54,13 +53,34 @@ public class TrashSlotComponent {
         return bounds.contains(mouseX, mouseY);
     }
 
+    public boolean isHovering(double mouseX, double mouseY) {
+        final int slotX = getAbsoluteSlotX();
+        final int slotY = getAbsoluteSlotY();
+        return mouseX >= slotX - 1 && mouseX < slotX + 17
+                && mouseY >= slotY - 1 && mouseY < slotY + 17;
+    }
+
+    public void extractSlot(GuiGraphicsExtractor graphics) {
+        final var stack = trashSlot.getItem();
+        if (stack.isEmpty()) {
+            final var icon = trashSlot.getNoItemIcon();
+            if (icon != null) {
+                graphics.blitSprite(GuiPipeline.TEXTURED, icon, trashSlot.x, trashSlot.y, 16, 16);
+            }
+        } else {
+            final int seed = trashSlot.x + trashSlot.y * ((AbstractContainerScreenAccessor) screen).getImageWidth();
+            graphics.item(stack, trashSlot.x, trashSlot.y, seed);
+            graphics.itemDecorations(Minecraft.getInstance().font, stack, trashSlot.x, trashSlot.y, null);
+        }
+    }
+
     public void update(int mouseX, int mouseY) {
         final var bounds = visual.getBounds(getAbsoluteSlotX(), getAbsoluteSlotY());
         boolean isMouseOver = bounds.contains(mouseX, mouseY);
         if (TrashSlotGuiHandler.isLeftMouseDown()) {
             if (!isDragging && isMouseOver && !wasMouseDown && !settings.isLocked()) {
                 if (Minecraft.getInstance().player.containerMenu.getCarried()
-                        .isEmpty() && (!trashSlot.hasItem() || !((AbstractContainerScreenAccessor) screen).callIsHovering(trashSlot, mouseX, mouseY))) {
+                        .isEmpty() && (!trashSlot.hasItem() || !isHovering(mouseX, mouseY))) {
                     dragStartX = getAbsoluteSlotX() - mouseX;
                     dragStartY = getAbsoluteSlotY() - mouseY;
                     isDragging = true;
@@ -110,8 +130,8 @@ public class TrashSlotComponent {
                     snapId = bestSnapEntry.getKey();
                 }
             }
-            targetX = Mth.clamp(targetX, -visual.getOffsetX(), screen.width - visual.getWidth() - visual.getOffsetX());
-            targetY = Mth.clamp(targetY, -visual.getOffsetY(), screen.height - visual.getHeight() - visual.getOffsetY());
+            targetX = Math.clamp(targetX, -visual.getOffsetX(), Math.max(-visual.getOffsetX(), screen.width - visual.getWidth() - visual.getOffsetX()));
+            targetY = Math.clamp(targetY, -visual.getOffsetY(), Math.max(-visual.getOffsetY(), screen.height - visual.getHeight() - visual.getOffsetY()));
             settings.setSlotX(toRelativeX(targetX));
             settings.setSlotY(toRelativeY(targetY));
             settings.setSnap(snapId);
@@ -133,7 +153,7 @@ public class TrashSlotComponent {
         poseStack.pushMatrix();
 
         final var bounds = visual.getBounds(slotX, slotY);
-        guiGraphics.blitSprite(RenderPipelines.GUI_TEXTURED, visual.sprite(), bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight());
+        guiGraphics.blitSprite(GuiPipeline.TEXTURED, visual.sprite(), bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight());
         poseStack.popMatrix();
     }
 
