@@ -1,1 +1,1 @@
-- Fixed Dispenser and Dropper layout being off by one pixel
+- Updated to Minecraft 26.4
